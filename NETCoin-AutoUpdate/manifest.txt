@@ -1,0 +1,21 @@
+# NETCoin update manifest v1
+[common]
+lib/validation.lua
+lib/protocol.lua
+lib/database.lua
+lib/economy.lua
+lib/sha256.lua
+lib/ui.lua
+[server]
+server.lua
+[desktop]
+wallet.lua
+miner.lua
+[pocket]
+pocket.lua
+[admin]
+admin.lua
+[explorer]
+explorer.lua
+[exchange]
+exchange.lua
