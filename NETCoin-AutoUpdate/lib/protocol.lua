@@ -1,46 +1,125 @@
-local P={NAME="netcoin_v1",VERSION=1}
-local V=dofile("netcoin/lib/validation.lua")
-local counter=0
-local function id()
-  counter=counter+1
-  return ("%x-%x-%x"):format(os.epoch("utc"),os.getComputerID(),counter)
+
+local P = {
+    NAME = "netcoin_v1",
+    VERSION = 1,
+    modems = {}
+}
+
+local V = dofile("netcoin/lib/validation.lua")
+local counter = 0
+
+local SIDES = {
+    "top",
+    "bottom",
+    "left",
+    "right",
+    "front",
+    "back"
+}
+
+local function makeID()
+    counter = counter + 1
+
+    return ("%x-%x-%x"):format(
+        os.epoch("utc"),
+        os.getComputerID(),
+        counter
+    )
 end
+
+-- Automatically detect and open ALL modems
 function P.open()
-  local sides={"top","bottom","left","right","front","back"}
-  for _,s in ipairs(sides) do
-    if peripheral.getType(s)=="modem" then
-      if not rednet.isOpen(s) then rednet.open(s) end
-      return s
+    P.modems = {}
+
+    for _, side in ipairs(SIDES) do
+        if peripheral.getType(side) == "modem" then
+            local ok, err = pcall(function()
+                if not rednet.isOpen(side) then
+                    rednet.open(side)
+                end
+            end)
+
+            if ok and rednet.isOpen(side) then
+                P.modems[#P.modems + 1] = side
+                print("[NETCoin] Modem detected: " .. side)
+            else
+                print("[NETCoin] Modem error: " .. side)
+            end
+        end
     end
-  end
-  return nil,"No modem attached"
-end
-function P.make(action,payload,session,device)
-  return {protocol="NETC",version=1,request_id=id(),action=action,
-    payload=payload or {},session=session,device=device or "desktop"}
-end
-function P.send(server,action,payload,session,device,timeout)
-  local m=P.make(action,payload,session,device)
-  rednet.send(server,m,P.NAME)
-  local timer=os.startTimer(timeout or 10)
-  while true do
-    local ev,a,b,c=os.pullEvent()
-    if ev=="rednet_message" and a==server and c==P.NAME
-      and type(b)=="table" and b.request_id==m.request_id then
-      return b
-    elseif ev=="timer" and a==timer then return nil,"Server timeout"
+
+    if #P.modems == 0 then
+        return nil, "No modem detected!"
     end
-  end
+
+    print("[NETCoin] Opened " .. #P.modems .. " modem(s)")
+
+    return P.modems
 end
+
+-- Create request
+function P.make(action, payload, session, device)
+    return {
+        protocol = "NETC",
+        version = P.VERSION,
+        request_id = makeID(),
+        action = action,
+        payload = payload or {},
+        session = session,
+        device = device or "desktop"
+    }
+end
+
+-- Send request and wait for response
+function P.send(server, action, payload, session, device, timeout)
+    local message = P.make(
+        action,
+        payload,
+        session,
+        device
+    )
+
+    rednet.send(server, message, P.NAME)
+
+    local timer = os.startTimer(timeout or 10)
+
+    while true do
+        local event, a, b, c = os.pullEvent()
+
+        if event == "rednet_message" then
+            local sender = a
+            local response = b
+            local protocol = c
+
+            if sender == server
+                and protocol == P.NAME
+                and type(response) == "table"
+                and response.request_id == message.request_id then
+
+                return response
+            end
+
+        elseif event == "timer" and a == timer then
+            return nil, "Server timeout"
+        end
+    end
+end
+
+-- Server response
 function P.reply(target, requestID, success, payload, err)
-  rednet.send(target, {
-    protocol = "NETC",
-    version = P.VERSION,
-    request_id = requestID,
-    success = success == true,
-    payload = payload or {},
-    error = err
-  }, P.NAME)
+    rednet.send(target, {
+        protocol = "NETC",
+        version = P.VERSION,
+        request_id = requestID,
+        success = success == true,
+        payload = payload or {},
+        error = err
+    }, P.NAME)
 end
-function P.valid(m) return V.request(m) end
+
+-- Validate incoming message
+function P.valid(message)
+    return V.request(message)
+end
+
 return P
